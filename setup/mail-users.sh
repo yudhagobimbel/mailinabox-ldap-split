@@ -40,6 +40,24 @@ sed -i "s/#*\(\!include auth-system.conf.ext\)/#\1/"  /etc/dovecot/conf.d/10-aut
 sed -i "s/#*\(\!include auth-sql.conf.ext\)/#\1/"  /etc/dovecot/conf.d/10-auth.conf
 sed -i "s/#\(\!include auth-ldap.conf.ext\)/\1/"  /etc/dovecot/conf.d/10-auth.conf
 
+# Enable master user authentication for the dovecot_impersonate Roundcube plugin.
+sed -i "s/#\(\!include auth-master.conf.ext\)/\1/"  /etc/dovecot/conf.d/10-auth.conf
+sed -i "s/#\?auth_master_user_separator.*/auth_master_user_separator = */"  /etc/dovecot/conf.d/10-auth.conf
+
+# Generate a master user credential for Roundcube impersonation if not yet created.
+MASTER_KEY_FILE="$STORAGE_ROOT/dovecot-master.key"
+if [ ! -f "$MASTER_KEY_FILE" ]; then
+	MASTER_PASS=$(dd if=/dev/urandom bs=1 count=24 2>/dev/null | base64 | tr -d '=/+' | head -c 32)
+	MASTER_USER="dovecotmaster@$PRIMARY_HOSTNAME"
+	echo "$MASTER_USER:$MASTER_PASS" > "$MASTER_KEY_FILE"
+	chmod 0600 "$MASTER_KEY_FILE"
+fi
+
+# Sync the Dovecot master-users file from the key file.
+IFS=: read -r MASTER_USER MASTER_PASS < "$MASTER_KEY_FILE"
+echo "$MASTER_USER:{PLAIN}$MASTER_PASS" > /etc/dovecot/master-users
+chown root:dovecot /etc/dovecot/master-users
+chmod 0640 /etc/dovecot/master-users
 
 # Specify how the database is to be queried for user authentication (passdb)
 # and where user mailboxes are stored (userdb).

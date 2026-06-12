@@ -249,6 +249,94 @@ def mail_users_remove():
 	return remove_mail_user(request.form.get('email', ''), env)
 
 
+@app.route('/mail/users/impersonate', methods=['POST'])
+@authorized_personnel_only
+def mail_users_impersonate():
+	import urllib.request, urllib.parse, http.cookiejar, re, ssl
+
+	target_email = request.form.get('email', '').strip()
+	if not target_email:
+		return ("Missing email parameter", 400)
+
+	# Verify target user exists
+	all_users = get_mail_users(env)
+	if target_email not in all_users:
+		return ("User not found", 404)
+
+	# Read plain-text master credentials
+	key_file = os.path.join(env['STORAGE_ROOT'], 'dovecot-master.key')
+	try:
+		with open(key_file) as f:
+			line = f.readline().strip()
+		master_email, master_password = line.split(':', 1)
+	except Exception:
+		return (f"Impersonate credentials not configured. See {key_file}", 500)
+
+	impersonate_user = f"{target_email}*{master_email}"
+	roundcube_url = f"https://{env['PRIMARY_HOSTNAME']}/mail/"
+
+	ctx = ssl.create_default_context()
+	ctx.check_hostname = False
+	ctx.verify_mode = ssl.CERT_NONE
+
+	cj = http.cookiejar.CookieJar()
+	opener = urllib.request.build_opener(
+		urllib.request.HTTPCookieProcessor(cj),
+		urllib.request.HTTPSHandler(context=ctx)
+	)
+	opener.addheaders = [('User-Agent', 'Mozilla/5.0')]
+
+	# Fetch login page to get CSRF token + pre-auth session cookie
+	try:
+		resp = opener.open(roundcube_url, timeout=10)
+		html = resp.read().decode('utf-8')
+	except Exception as e:
+		return (f"Could not reach Roundcube: {e}", 500)
+
+	token_match = re.search(r'name="_token" value="([^"]+)"', html)
+	if not token_match:
+		return ("Could not retrieve login token from Roundcube", 500)
+	token = token_match.group(1)
+
+	# POST login with impersonation credentials
+	post_data = urllib.parse.urlencode({
+		'_token': token,
+		'_task': 'login',
+		'_action': 'login',
+		'_timezone': '_default_',
+		'_url': '',
+		'_user': impersonate_user,
+		'_pass': master_password,
+	}).encode('utf-8')
+
+	try:
+		opener.open(roundcube_url + '?_task=login', data=post_data, timeout=10)
+	except Exception as e:
+		return (f"Login to Roundcube failed: {e}", 500)
+
+	# Build response: set the authenticated session cookies and redirect to Roundcube
+	resp = make_response(f"""<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="refresh" content="0; url={roundcube_url}">
+<title>Opening webmail...</title>
+</head>
+<body>Opening webmail as {target_email}...</body>
+</html>""")
+	resp.headers['Content-Type'] = 'text/html'
+
+	for cookie in cj:
+		resp.set_cookie(
+			cookie.name,
+			cookie.value,
+			path=cookie.path if cookie.path else '/',
+			samesite='Lax',
+			secure=True,
+		)
+
+	return resp
+
+
 @app.route('/mail/users/privileges')
 @authorized_personnel_only
 def mail_user_privs():

@@ -106,8 +106,17 @@ if [ $needs_update == 1 ]; then
 	tar -C ${RCM_PLUGIN_DIR} -zxf /tmp/carddav.tar.gz
 	rm -f /tmp/carddav.tar.gz
 
+	# install roundcube dovecot_impersonate plugin
+	git_clone https://github.com/corbosman/dovecot_impersonate.git HEAD '' ${RCM_PLUGIN_DIR}/dovecot_impersonate
+
 	# record the version we've installed
 	echo $UPDATE_KEY > ${RCM_DIR}/version
+fi
+
+# Install dovecot_impersonate plugin if not already present (handles case where
+# roundcube version hasn't changed but the plugin directory is missing)
+if [ ! -f ${RCM_PLUGIN_DIR}/dovecot_impersonate/dovecot_impersonate.php ]; then
+	git_clone https://github.com/corbosman/dovecot_impersonate.git HEAD '' ${RCM_PLUGIN_DIR}/dovecot_impersonate
 fi
 
 # ### TEMPORARY PATCHES
@@ -174,10 +183,10 @@ cat > $RCM_CONFIG <<EOF;
 \$config['product_name'] = '$PRIMARY_HOSTNAME Webmail';
 \$config['cipher_method'] = 'AES-256-CBC'; # persistent login cookie and potentially other things
 \$config['des_key'] = '$SECRET_KEY'; # 37 characters -> ~256 bits for AES-256, see above
-\$config['plugins'] = array('html5_notifier', 'archive', 'zipdownload', 'password', 'managesieve', 'jqueryui', 'persistent_login', 'carddav');
+\$config['plugins'] = array('html5_notifier', 'archive', 'zipdownload', 'password', 'managesieve', 'jqueryui', 'persistent_login', 'carddav', 'dovecot_impersonate');
 \$config['skin'] = 'elastic';
 \$config['login_autocomplete'] = 2;
-\$config['login_username_filter'] = 'email';
+\$config['login_username_filter'] = '';
 \$config['password_charset'] = 'UTF-8';
 \$config['junk_mbox'] = 'Spam';
 // Session lifetime in minutes

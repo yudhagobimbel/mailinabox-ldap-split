@@ -82,6 +82,13 @@
         </span>
 
         <span class="if_active">
+          <a href="#" onclick="users_impersonate(this); return false;" class='impersonate' title="Open Webmail as This User">
+            login as
+          </a>
+          |
+        </span>
+
+        <span class="if_active">
           <a href="#" onclick="users_set_quota(this); return false;" class='setquota' title="Set Quota">
               set quota
           </a>
@@ -347,6 +354,25 @@ function users_set_quota(elem) {
                     show_modal_error("Set Quota", r);
                 });
         });
+}
+
+function users_impersonate(elem) {
+  var email = $(elem).parents('tr').attr('data-email');
+
+  // Buka tab baru SEBELUM AJAX call agar tidak diblok popup blocker
+  var w = window.open('about:blank', '_blank');
+
+  api(
+    "/mail/users/impersonate",
+    "POST",
+    { email: email },
+    function(r) {
+      w.location.href = '/mail/';
+    },
+    function(r) {
+      w.close();
+      show_modal_error("Open Webmail", r);
+    });
 }
 
 function users_remove(elem) {
